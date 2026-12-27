@@ -1,0 +1,28 @@
+name: Owner confirmation of Codex review
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  owner-review:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Require owner confirmation of the independent Codex review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python - <<'PY'
+          import os,sys
+          sys.path.insert(0,'scripts')
+          from publish_release import check_review
+          check_review('repos/'+os.environ['GITHUB_REPOSITORY'], os.environ['PR_NUMBER'], os.environ['HEAD_SHA'])
+          PY

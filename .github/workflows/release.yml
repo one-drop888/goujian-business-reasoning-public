@@ -113,7 +113,7 @@ jobs:
         with:
           name: business-reasoning-security-${{ github.run_id }}-${{ github.run_attempt }}
           path: fresh
-      - name: Verify independent approvals and publish the accepted assets
+      - name: Verify owner approval of independent review and publish the accepted assets
         env:
           GH_TOKEN: ${{ github.token }}
           PROTECTION_READ_TOKEN: ${{ secrets.PROTECTION_READ_TOKEN }}

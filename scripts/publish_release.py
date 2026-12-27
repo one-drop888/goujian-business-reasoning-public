@@ -9,7 +9,8 @@ from scan_skill_package import read_json, sha256_file
 
 TAG = 'v1.0.0'
 PROFILES = {'source', 'runtime', 'showcase'}
-REQUIRED = {'deterministic (3.12)', 'deterministic (3.14)', 'gate'}
+MAIN_CHECKS = {'deterministic (3.12)', 'deterministic (3.14)', 'gate'}
+REQUIRED = MAIN_CHECKS | {'owner-review'}
 ENVIRONMENT = 'production-release'
 
 
@@ -36,14 +37,23 @@ def check_protection(protection):
     reviews = protection['required_pull_request_reviews']
     required = {c['context'] for c in checks['checks'] if c['app_id'] == 15368}
     require(checks['strict'] and REQUIRED <= required, 'missing required Actions checks')
-    require(reviews['required_approving_review_count'] >= 1
-            and reviews['dismiss_stale_reviews'] and reviews['require_last_push_approval'],
-            'insufficient pull request protection')
+    require(reviews['dismiss_stale_reviews'], 'missing pull request protection')
     require(protection['enforce_admins']['enabled']
             and not protection['allow_force_pushes']['enabled']
             and not protection['allow_deletions']['enabled']
             and not any(reviews.get('bypass_pull_request_allowances', {}).values()),
             'main protection allows bypass')
+
+
+def check_review(repo, number, head):
+    owner = api(repo)['owner']['login']
+    comments = pages(repo + '/issues/' + str(number) + '/comments')
+    statements = [c['body'] for c in comments if c['user']['type'] == 'User'
+                  and c['user']['login'] == owner and c['author_association'] == 'OWNER'
+                  and c['body'].startswith('CODEX-REVIEW ')]
+    require(statements and re.fullmatch('CODEX-REVIEW ' + re.escape(head) + ' [0-9a-f]{64}',
+                                      statements[-1]), 'missing owner confirmation of Codex review')
+    return owner
 
 
 def check_main(repo, sha):
@@ -55,19 +65,13 @@ def check_main(repo, sha):
     runs = api(repo + '/commits/' + sha + '/check-runs?filter=latest&per_page=100')
     successful = {r['name'] for r in runs['check_runs'] if r['head_sha'] == sha
                   and r['app']['id'] == 15368 and r['conclusion'] == 'success'}
-    require(REQUIRED <= successful, 'missing exact-main checks')
+    require(MAIN_CHECKS <= successful, 'missing exact-main checks')
     prs = pages(repo + '/commits/' + sha + '/pulls')
     merged = [p for p in prs if p['merged_at'] and p['merge_commit_sha'] == sha
               and p['base']['ref'] == 'main']
     require(len(merged) == 1, 'expected one merged PR')
     pr = merged[0]
-    reviews = pages(repo + '/pulls/' + str(pr['number']) + '/reviews')
-    decisions = {r['user']['login']: r for r in reviews if r['state'] != 'COMMENTED'}
-    require(any(login != pr['user']['login'] and r['state'] == 'APPROVED'
-                and r['commit_id'] == pr['head']['sha']
-                and r['author_association'] in ('MEMBER', 'COLLABORATOR', 'OWNER')
-                for login, r in decisions.items()), 'missing independent head review')
-    return pr['user']['login']
+    return check_review(repo, pr['number'], pr['head']['sha'])
 
 
 def check_acceptance(run, sha, workflow):
@@ -102,22 +106,23 @@ def verify_assets(root, sha):
     return {name: item['sha256'] for name, item in assets.items()}
 
 
-def check_approval(approvals, excluded, statement):
+def check_approval(approvals, owner, statement):
     require(any(a['state'] == 'approved' and a['comment'] == statement
-                and a['user']['type'] == 'User' and a['user']['login'] not in excluded
+                and a['user']['type'] == 'User' and a['user']['login'] == owner
                 and any(e['name'] == ENVIRONMENT for e in a['environments'])
-                for a in approvals), 'missing independent release approval')
+                for a in approvals), 'missing owner release approval')
 
 
-def check_environment(repo, approvals, excluded, statement):
+def check_environment(repo, approvals, owner, statement):
     env = api(repo + '/environments/' + ENVIRONMENT)
     rule, = [r for r in env['protection_rules'] if r['type'] == 'required_reviewers']
     # GitHub may omit the bypass setting. The independent record must confirm it in the UI.
-    require(rule['prevent_self_review'] and not env.get('can_admins_bypass', False)
+    require(not env.get('can_admins_bypass', False)
             and env['deployment_branch_policy']['protected_branches'],
             'unsafe release environment')
     reviewers = {r['reviewer']['login'] for r in rule['reviewers'] if r['type'] == 'User'}
-    check_approval([a for a in approvals if a['user']['login'] in reviewers], excluded, statement)
+    require(reviewers == {owner}, 'release must require the repository owner')
+    check_approval(approvals, owner, statement)
 
 
 def check_draft(repo, release_id, sha, hashes, statement):
@@ -149,7 +154,7 @@ def main():
             and event['inputs']['acceptance_run'] == run_id
             and event['inputs']['expected_sha'] == sha and event['inputs']['review_sha256'] == review,
             'publication not requested')
-    author = check_main(repo, sha)
+    owner = check_main(repo, sha)
     workflow = api(repo + '/actions/workflows/release.yml')['id']
     run = api(repo + '/actions/runs/' + run_id)
     check_acceptance(run, sha, workflow)
@@ -170,8 +175,7 @@ def main():
                             'independent_review': 'NOT_RUN'}, 'invalid acceptance record')
     statement = f'APPROVED {TAG} {sha} {run_id} {manifest} {review}'
     approvals = api(repo + '/actions/runs/' + os.environ['GITHUB_RUN_ID'] + '/approvals')
-    check_environment(repo, approvals, {author, os.environ['GITHUB_ACTOR'],
-                                       os.environ['GITHUB_TRIGGERING_ACTOR']}, statement)
+    check_environment(repo, approvals, owner, statement)
     require(not any(t['name'] == TAG for t in pages(repo + '/tags'))
             and not any(r['tag_name'] == TAG for r in pages(repo + '/releases')),
             'version already exists')

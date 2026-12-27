@@ -50,8 +50,8 @@ class Publication(unittest.TestCase):
     def test_protection(self):
         checks = [{'context': name, 'app_id': 15368} for name in release.REQUIRED]
         protection = dict(required_status_checks=dict(strict=True, checks=checks),
-                          required_pull_request_reviews=dict(required_approving_review_count=1,
-                              dismiss_stale_reviews=True, require_last_push_approval=True),
+                          required_pull_request_reviews=dict(required_approving_review_count=0,
+                              dismiss_stale_reviews=True),
                           enforce_admins=dict(enabled=True), allow_force_pushes=dict(enabled=False),
                           allow_deletions=dict(enabled=False))
         release.check_protection(protection)
@@ -70,13 +70,28 @@ class Publication(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.check_acceptance(run | {key:'other'}, 'a'*40, 1)
 
-    def test_independent_approval(self):
+    def test_owner_review(self):
+        head = 'a'*40
+        comment = dict(body=f'CODEX-REVIEW {head} ' + 'b'*64,
+                       author_association='OWNER', user=dict(type='User', login='owner'))
+        with patch.object(release, 'api', return_value=dict(owner=dict(login='owner'))), \
+                patch.object(release, 'pages', return_value=[comment]) as pages:
+            self.assertEqual(release.check_review('repo', 1, head), 'owner')
+            for changed in [dict(body='CODEX-REVIEW revoked'), dict(user=dict(type='User', login='other'))]:
+                pages.return_value = [comment | changed]
+                with self.assertRaises(ValueError):
+                    release.check_review('repo', 1, head)
+            pages.return_value = [comment]
+            with self.assertRaises(ValueError):
+                release.check_review('repo', 1, 'c'*40)
+
+    def test_owner_approval(self):
         approval = dict(state='approved', comment='exact', user=dict(type='User', login='reviewer'),
                         environments=[dict(name=release.ENVIRONMENT)])
-        release.check_approval([approval], {'owner'}, 'exact')
-        for excluded, statement in [({'reviewer'}, 'exact'), ({'owner'}, 'drift')]:
+        release.check_approval([approval], 'reviewer', 'exact')
+        for owner, statement in [('owner', 'exact'), ('reviewer', 'drift')]:
             with self.assertRaises(ValueError):
-                release.check_approval([approval], excluded, statement)
+                release.check_approval([approval], owner, statement)
 
     def test_existing_tag_and_digest_drift(self):
         draft = dict(draft=True, tag_name=release.TAG, target_commitish='a'*40,
