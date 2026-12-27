@@ -41,8 +41,11 @@ class Port(unittest.TestCase):
             for verify in (aux.verify_advisory,aux.verify_negative):
                 with self.assertRaises(Exception):verify(p,'0'*40)
     def test_error_shaped_advisory(self):
-        with self.assertRaises(advisory.AdvisoryFailure):
-            advisory.query_osv([{'ecosystem':'PyPI','name':'fixture','version':'1'}],'https://api.osv.dev/v1/querybatch',1,transport=lambda *x:(200,b'{"results":[{"error":"bad"}]}'))
+        for response in (b'{"results":[{"error":"bad"}]}',
+                         b'{"results":[{"vulns":[{"id":"bad"}],"vulns":[]}]}'):
+            with self.assertRaises(advisory.AdvisoryFailure):
+                advisory.query_osv([{'ecosystem':'PyPI','name':'fixture','version':'1'}],
+                                   'https://api.osv.dev/v1/querybatch',1,transport=lambda *x:(200,response))
 class Publication(unittest.TestCase):
     def test_protection(self):
         checks = [{'context': name, 'app_id': 15368} for name in release.REQUIRED]
@@ -76,14 +79,17 @@ class Publication(unittest.TestCase):
                 release.check_approval([approval], excluded, statement)
 
     def test_existing_tag_and_digest_drift(self):
-        draft = dict(draft=True, tag_name=release.TAG, target_commitish='a'*40)
+        draft = dict(draft=True, tag_name=release.TAG, target_commitish='a'*40,
+                     body='approved', prerelease=False)
         asset = dict(name='source.zip', state='uploaded', digest='sha256:abc')
         with patch.object(release, 'api', return_value=draft), patch.object(release, 'pages') as pages:
             pages.side_effect = [[asset], [], [asset], [dict(name=release.TAG)], [asset]]
-            release.check_draft('repo', 1, 'a'*40, {'source.zip':'abc'})
+            release.check_draft('repo', 1, 'a'*40, {'source.zip':'abc'}, 'approved')
             with self.assertRaises(ValueError):
-                release.check_draft('repo', 1, 'a'*40, {'source.zip':'abc'})
+                release.check_draft('repo', 1, 'a'*40, {'source.zip':'abc'}, 'changed')
             with self.assertRaises(ValueError):
-                release.check_draft('repo', 1, 'a'*40, {'source.zip':'wrong'})
+                release.check_draft('repo', 1, 'a'*40, {'source.zip':'abc'}, 'approved')
+            with self.assertRaises(ValueError):
+                release.check_draft('repo', 1, 'a'*40, {'source.zip':'wrong'}, 'approved')
 
 if __name__=='__main__':unittest.main()

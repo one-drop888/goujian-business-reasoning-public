@@ -12,7 +12,9 @@ def verify_advisory(path,commit):
     pdf=gate.ROOT/config['pdf_review']['parser_requirements']
     expected=advisory.deduplicate(advisory.parse_scanner_lock(advisory.DEFAULT_SCANNER_LOCK,config)+advisory.parse_pdf_parser_lock(pdf,config))
     req=path.parent/'osv-request.json';res=path.parent/'osv-response.json'
-    q=gate.read_json(req);raw=gate.read_json(res)
+    q=json.loads(req.read_bytes(),object_pairs_hook=advisory.unique_object)
+    raw=json.loads(res.read_bytes(),object_pairs_hook=advisory.unique_object)
+    if not isinstance(raw,dict) or set(raw)!={'results'}:raise ValueError('unexpected OSV response fields')
     queries=[{'package':{'ecosystem':v['ecosystem'],'name':v['name']},'version':v['version']} for v in expected]
     osv=r['osv'];results=raw['results']
     age=(datetime.datetime.now(datetime.timezone.utc)-datetime.datetime.fromisoformat(osv['finished_at'])).total_seconds()

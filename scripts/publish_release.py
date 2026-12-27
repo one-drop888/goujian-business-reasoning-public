@@ -112,7 +112,7 @@ def check_approval(approvals, excluded, statement):
 def check_environment(repo, approvals, excluded, statement):
     env = api(repo + '/environments/' + ENVIRONMENT)
     rule, = [r for r in env['protection_rules'] if r['type'] == 'required_reviewers']
-    # The REST response can omit the bypass setting. Always require actual reviewer history.
+    # GitHub may omit the bypass setting. The independent record must confirm it in the UI.
     require(rule['prevent_self_review'] and not env.get('can_admins_bypass', False)
             and env['deployment_branch_policy']['protected_branches'],
             'unsafe release environment')
@@ -120,13 +120,15 @@ def check_environment(repo, approvals, excluded, statement):
     check_approval([a for a in approvals if a['user']['login'] in reviewers], excluded, statement)
 
 
-def check_draft(repo, release_id, sha, hashes):
+def check_draft(repo, release_id, sha, hashes, statement):
     path = repo + '/releases/' + str(release_id)
     draft = api(path)
     require(draft['draft'] and draft['tag_name'] == TAG
-            and draft['target_commitish'] == sha, 'wrong draft target')
+            and draft['target_commitish'] == sha and draft['body'] == statement
+            and not draft['prerelease'], 'wrong draft identity or approval')
     assets = pages(path + '/assets')
-    require(len(assets) == len(hashes) and all(a['state'] == 'uploaded'
+    require({a['name'] for a in assets} == hashes.keys()
+            and len(assets) == len(hashes) and all(a['state'] == 'uploaded'
             and a['digest'] == 'sha256:' + hashes[a['name']] for a in assets),
             'wrong uploaded assets')
     require(not any(t['name'] == TAG for t in pages(repo + '/tags')), 'tag already exists')
@@ -152,8 +154,10 @@ def main():
     run = api(repo + '/actions/runs/' + run_id)
     check_acceptance(run, sha, workflow)
     name = 'non-publishing-acceptance-' + run_id + '-' + str(run['run_attempt'])
+    download_env = dict(os.environ)
+    download_env.pop('PROTECTION_READ_TOKEN')
     subprocess.run(['gh', 'run', 'download', run_id, '--name', name, '--dir', 'accepted'],
-                   check=True)
+                   env=download_env, check=True)
     root = Path('accepted')
     hashes = verify_assets(root, sha)
     fresh = verify_assets(Path('fresh'), sha)
@@ -182,9 +186,12 @@ def main():
         api(url, '-X', 'POST', '-H', 'Content-Type: application/octet-stream',
             '--input', str(root / 'dist' / asset))
     check_main(repo, sha)
-    check_draft(repo, release_id, sha, hashes)
-    published = api(repo + '/releases/' + release_id, '-X', 'PATCH', '-F', 'draft=false')
-    require(not published['draft'] and api(repo + '/git/ref/tags/' + TAG)['object']['sha'] == sha,
+    check_draft(repo, release_id, sha, hashes, statement)
+    published = api(repo + '/releases/' + release_id, '-X', 'PATCH', '-F', 'draft=false',
+                    '-f', 'target_commitish=' + sha, '-f', 'tag_name=' + TAG, '-f', 'body=' + statement)
+    require(not published['draft'] and not published['prerelease']
+            and published['tag_name'] == TAG and published['body'] == statement
+            and api(repo + '/git/ref/tags/' + TAG)['object']['sha'] == sha,
             'published target mismatch')
     print(published['html_url'])
 

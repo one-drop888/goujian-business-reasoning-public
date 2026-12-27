@@ -22,6 +22,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 import scan_skill_package as gate
+from calculate import unique_object
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = ROOT / 'security/security-gate.json'
@@ -160,14 +161,16 @@ def query_osv(coordinates, endpoint, timeout, transport=None, evidence=None):
     if not isinstance(status, int) or status != 200:
         fail('ADVISORY_SERVICE_ERROR', 'OSV returned HTTP {}'.format(status))
     try:
-        payload = json.loads(raw.decode('utf-8'))
+        payload = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object)
     except (UnicodeDecodeError, ValueError):
         fail('ADVISORY_MALFORMED_RESPONSE', 'OSV response is not valid JSON')
     if evidence is not None:
         evidence.mkdir(parents=True,exist_ok=True)
         (evidence/'osv-request.json').write_bytes(body)
         (evidence/'osv-response.json').write_bytes(raw)
-    results = payload.get('results')
+    if not isinstance(payload, dict) or set(payload) != {'results'}:
+        fail('ADVISORY_MALFORMED_RESPONSE', 'OSV response must contain only results')
+    results = payload['results']
     if not isinstance(results, list) or len(results) != len(queries):
         fail('ADVISORY_MALFORMED_RESPONSE',
              'OSV response does not match the submitted query count')
