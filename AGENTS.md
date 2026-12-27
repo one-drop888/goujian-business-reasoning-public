@@ -1,0 +1,2 @@
+# Candidate boundary
+Read RELEASE_STATUS.md before any release or installation action. Never relax mandatory security gates, independent review or private holdout separation. Do not publish, tag, or merge as production until all mandatory release checks pass. Never include company data/identifiers, private transcripts or sealed holdout answers. Existing Goujian Strategy Slides is outside this project's modification scope.

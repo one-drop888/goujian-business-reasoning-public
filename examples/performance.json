@@ -1,0 +1,25 @@
+{
+  "recipe": "performance",
+  "period": "synthetic month",
+  "scope": "synthetic regions",
+  "basis": "comparable",
+  "currency": "USD",
+  "metric_unit": "count",
+  "additive_rows": true,
+  "rows": [
+    {
+      "id": "A",
+      "source": "synthetic scenario",
+      "actual": 80,
+      "target": 100,
+      "prior": 50
+    },
+    {
+      "id": "B",
+      "source": "synthetic scenario",
+      "actual": 20,
+      "target": 100,
+      "prior": 50
+    }
+  ]
+}

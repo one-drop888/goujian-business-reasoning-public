@@ -1,0 +1,2 @@
+The release/security implementation is adapted from Goujian Strategy Slides v2.1.0, commit 9f8756ec529570987f6b2fc81b9ad938795e0526, Apache License 2.0. Modified project archive identities, preflight, dependency scope and publication workflow. No review approval, receipts or release status were inherited.
+Scanner dependencies and parser are isolated development tools; see security/scanner-provenance.json and security/dependency-licenses.json for pinned upstream coordinates. No dependency code is bundled into runtime archives.
