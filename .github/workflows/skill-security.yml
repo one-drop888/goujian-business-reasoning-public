@@ -1,0 +1,69 @@
+name: Skill Package Security
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.14'
+      - name: Prepare pinned scanner in isolated environment
+        id: scanner
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/goujian-scanner"
+          "$RUNNER_TEMP/goujian-scanner/bin/python" -m pip install --require-hashes --only-binary=:all: --index-url https://pypi.org/simple -r security/requirements-lock.txt -r security/pdf-parser-requirements.txt
+          "$RUNNER_TEMP/goujian-scanner/bin/skill-scanner" --version
+          "$RUNNER_TEMP/goujian-scanner/bin/python" -c "import pypdf; assert pypdf.__version__ == '7.4.2'"
+          echo "SCANNER=$RUNNER_TEMP/goujian-scanner/bin/skill-scanner" >> "$GITHUB_ENV"
+          echo "SCANNER_PYTHON=$RUNNER_TEMP/goujian-scanner/bin/python" >> "$GITHUB_ENV"
+          echo "COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Build exact three profiles
+        id: build
+        run: |
+          set -euo pipefail
+          test -z "$(git status --porcelain)"
+          for profile in source runtime showcase; do
+            python scripts/package_runtime.py "dist/$profile.zip" --profile "$profile" --commit "$COMMIT"
+          done
+      - name: Live dependency advisories
+        if: always() && steps.scanner.outcome == 'success'
+        run: python scripts/advisory_check.py --out out/security/advisory.json
+      - name: Scan all archives and retain raw evidence
+        if: always() && steps.scanner.outcome == 'success' && steps.build.outcome == 'success'
+        run: |
+          set -uo pipefail
+          status=0
+          for profile in source runtime showcase; do
+            "$SCANNER_PYTHON" scripts/scan_skill_package.py scan "dist/$profile.zip" --profile "$profile" --version 1.0.0 --commit "$COMMIT" --repo . --source-tree-state clean --expected-sha256 "$(sha256sum "dist/$profile.zip" | cut -d' ' -f1)" --scanner "$SCANNER" --out-dir "out/security/$profile" || status=1
+          done
+          exit "$status"
+      - name: Real pinned negative controls
+        if: always() && steps.scanner.outcome == 'success'
+        run: '"$SCANNER_PYTHON" scripts/negative_controls.py --scanner "$SCANNER" --out out/security/negative'
+      - name: Verify exact archive receipts and assemble manifest
+        if: always() && steps.scanner.outcome == 'success' && steps.build.outcome == 'success'
+        run: '"$SCANNER_PYTHON" scripts/release_evidence.py --commit "$COMMIT" --dist dist --evidence out/security --scanner "$SCANNER"'
+      - name: Retain raw reports and exact archive evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: business-reasoning-security-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/
+            out/security/
+          if-no-files-found: error

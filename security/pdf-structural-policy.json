@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "policy_id": "PDF_STRUCTURAL_OPENACTION_XYZ_LOCAL_PAGE_V1",
+  "status": "PENDING_CODEX_REVIEW",
+  "rule_binding": {
+    "rule_id": "PDF_STRUCTURAL_THREAT",
+    "severity": "HIGH",
+    "metadata_detected_keywords": {
+      "/OpenAction": 1
+    }
+  },
+  "checker": {
+    "path": "scripts/pdf_structural_check.py",
+    "version": "1.0.1",
+    "sha256": "187ec0880c6992db96b28803058a36c1618e38679dfed1e34394874c12b2902b"
+  },
+  "parser": {
+    "package": "pypdf",
+    "version": "7.4.2",
+    "wheel": "pypdf-7.4.2-py3-none-any.whl",
+    "wheel_sha256": "50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7",
+    "license": "BSD-3-Clause",
+    "requires_python": ">=3.10",
+    "pypi_json": "https://pypi.org/pypi/pypdf/7.4.2/json",
+    "requirements": "security/pdf-parser-requirements.txt",
+    "requirements_sha256": "89542e0fceb7a2528b9d8892e4e57a55c5c93f39708ba38f41e77f7cf3ca421d"
+  },
+  "semantics": {
+    "catalog_open_action": "DIRECT_ARRAY_EXACTLY_LOCAL_PAGE_XYZ_NULL_NULL_0",
+    "max_pdf_bytes": 33554432,
+    "max_objects": 50000,
+    "max_depth": 128
+  },
+  "approval": {
+    "required": "INDEPENDENT_CODEX_REVIEW",
+    "scope": "No approval imported from Slides. No PDF allowed in this project archives."
+  }
+}

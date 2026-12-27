@@ -1,0 +1,6 @@
+# Isolated PDF structural-review parser. This is a separate tool dependency:
+# it is not part of the 100-package Cisco skill-scanner lock and is not part
+# of the Goujian runtime, Bootstrap or production modules.
+# CPython >=3.11 on the Linux SDK; pure-Python wheel, installed with
+# --require-hashes --only-binary=:all:. The wheel is BSD-3-Clause.
+pypdf==7.4.2 --hash=sha256:50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7

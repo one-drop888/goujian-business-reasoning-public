@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "runtime_files": [
+    "LICENSE",
+    "SKILL.md",
+    "distribution/runtime-manifest.json",
+    "package.json",
+    "references/business-models.md",
+    "references/calculation-interface.md",
+    "references/data-analysis.md",
+    "references/data-interface.md",
+    "references/method-discipline.md",
+    "references/model-guide.md",
+    "scripts/business_models.py",
+    "scripts/calculate.py",
+    "scripts/data_analysis.py"
+  ],
+  "showcase_files": [
+    "examples/README.md",
+    "examples/performance.json"
+  ]
+}
